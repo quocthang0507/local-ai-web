@@ -117,8 +117,8 @@ export function isOfficialVietnamLegalSource(url: string): boolean {
 
 function detectDocumentNumber(query: string): string | undefined {
   const patterns = [
-    /\b(\d{1,4}\s*\/\s*\d{4}\s*\/\s*[A-ZĐA-Z-]{2,30})\b/iu,
-    /\b(\d{1,4}\s*\/\s*[A-ZĐA-Z-]{2,30})\b/iu
+    /\b(\d{1,4}\s*\/\s*\d{4}\s*\/\s*[A-ZĐ-]{2,30})\b/iu,
+    /\b(\d{1,4}\s*\/\s*[A-ZĐ-]{2,30})\b/iu
   ];
 
   for (const pattern of patterns) {
@@ -132,12 +132,19 @@ function detectDocumentNumber(query: string): string | undefined {
 function cleanDocumentNumber(value: string): string {
   const strict = value.match(/\d{1,4}\s*\/\s*(?:\d{4}\s*\/\s*)?[0-9A-ZĐa-zđ-]{2,30}/u);
   if (strict?.[0]) {
-    return strict[0].replace(/\s+/g, " ").replace(/\s*\/\s*/g, "/").trim();
+    return strict[0]
+      .replace(/\s+/g, " ")
+      .split("/")
+      .map((part) => part.trim())
+      .join("/")
+      .trim();
   }
 
   return value
     .replace(/\s+/g, " ")
-    .replace(/\s*\/\s*/g, "/")
+    .split("/")
+    .map((part) => part.trim())
+    .join("/")
     .split(/\s+(?:ngày|về|của|ban hành|quy định)\b/iu)[0]
     .replace(/[.,;:]+$/g, "")
     .trim();
@@ -414,7 +421,7 @@ export function extractVietnamLegalMetadata(text: string, url: string, title = "
   const documentType = LEGAL_DOC_TYPES.find((type) => lower.includes(type.toLowerCase()));
 
   const numberFromLabel = firstChunk.match(/(?:Số|So)\s*[:.]?\s*([0-9][0-9A-ZĐđ./ -]{1,50})/iu);
-  const numberFromAny = firstChunk.match(/\b(\d{1,4}\s*\/\s*\d{4}\s*\/\s*[A-ZĐA-Z-]{2,30})\b/iu);
+  const numberFromAny = firstChunk.match(/\b(\d{1,4}\s*\/\s*\d{4}\s*\/\s*[A-ZĐ-]{2,30})\b/iu);
   const documentNumber = numberFromLabel?.[1]
     ? cleanDocumentNumber(numberFromLabel[1])
     : numberFromAny?.[1]

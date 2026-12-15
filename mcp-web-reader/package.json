@@ -19,6 +19,7 @@
     "cheerio": "^1.2.0",
     "cors": "^2.8.6",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.7.6",
     "html-to-text": "^10.0.1",
     "jsdom": "^29.1.1",
     "pdf-parse": "^2.4.5",
@@ -40,5 +41,9 @@
     "@types/swagger-ui-express": "^4.1.8",
     "@types/turndown": "^5.0.5",
     "typescript": "^6.0.3"
+  },
+  "overrides": {
+    "css-what": "^8.1.0",
+    "glob": "^14.0.6"
   }
 }

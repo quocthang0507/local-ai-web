@@ -1,4 +1,13 @@
 import { TRANSLATE_MAX_CHARS, TRANSLATE_PROVIDERS, TRANSLATE_TIMEOUT_MS } from "./config.js";
+import { assertSafeUrl } from "./helper.js";
+
+const ALLOWED_TRANSLATE_ORIGINS = [
+  "https://translate.googleapis.com",
+  "https://api.mymemory.translated.net",
+  "https://api.duckduckgo.com",
+  "https://lingva.ml"
+] as const;
+type AllowedTranslateOrigin = (typeof ALLOWED_TRANSLATE_ORIGINS)[number];
 
 export type TranslateProvider = "auto" | "google" | "mymemory" | "duckduckgo" | "lingva";
 
@@ -19,6 +28,9 @@ type ProviderResult = {
 function normalizeLang(lang: string | undefined, fallback: string): string {
   const value = (lang || fallback).trim().toLowerCase();
   if (value === "auto" || value === "detect") return "auto";
+  if (!/^(?:auto|[a-z]{2,3}(?:-[a-z0-9]{2,8})*)$/.test(value)) {
+    throw new Error(`Invalid language code: ${value}`);
+  }
   return value;
 }
 
@@ -67,8 +79,27 @@ function chunkText(text: string, maxChars: number): string[] {
   return chunks.length ? chunks : [text];
 }
 
-async function fetchJson(url: URL): Promise<any> {
-  const response = await fetch(url, {
+async function fetchJson(
+  origin: AllowedTranslateOrigin,
+  pathname: string,
+  searchParams?: Record<string, string>
+): Promise<any> {
+  if (!ALLOWED_TRANSLATE_ORIGINS.includes(origin)) {
+    throw new Error(`Disallowed translation origin: ${origin}`);
+  }
+
+  const endpoint = new URL(pathname, origin);
+  for (const [key, value] of Object.entries(searchParams ?? {})) {
+    endpoint.searchParams.set(key, value);
+  }
+
+  if (endpoint.origin !== origin) {
+    throw new Error(`Unexpected translation endpoint origin: ${endpoint.origin}`);
+  }
+
+  await assertSafeUrl(endpoint.toString());
+
+  const response = await fetch(endpoint, {
     headers: {
       Accept: "application/json",
       "User-Agent": "local-ai-web-translate/1.0"
@@ -91,14 +122,13 @@ async function translateWithGoogle(options: TranslateOptions): Promise<ProviderR
   let detectedSourceLang: string | undefined;
 
   for (const chunk of chunks) {
-    const endpoint = new URL("https://translate.googleapis.com/translate_a/single");
-    endpoint.searchParams.set("client", "gtx");
-    endpoint.searchParams.set("sl", sourceLang);
-    endpoint.searchParams.set("tl", targetLang);
-    endpoint.searchParams.set("dt", "t");
-    endpoint.searchParams.set("q", chunk);
-
-    const data = await fetchJson(endpoint);
+    const data = await fetchJson("https://translate.googleapis.com", "/translate_a/single", {
+      client: "gtx",
+      sl: sourceLang,
+      tl: targetLang,
+      dt: "t",
+      q: chunk
+    });
     const translated = Array.isArray(data?.[0])
       ? data[0].map((segment: any[]) => segment?.[0] || "").join("")
       : "";
@@ -133,11 +163,10 @@ async function translateWithMyMemory(options: TranslateOptions): Promise<Provide
   let lastRaw: unknown;
 
   for (const chunk of chunks) {
-    const endpoint = new URL("https://api.mymemory.translated.net/get");
-    endpoint.searchParams.set("q", chunk);
-    endpoint.searchParams.set("langpair", `${sourceLang}|${targetLang}`);
-
-    const data = await fetchJson(endpoint);
+    const data = await fetchJson("https://api.mymemory.translated.net", "/get", {
+      q: chunk,
+      langpair: `${sourceLang}|${targetLang}`
+    });
     lastRaw = data;
     const translated = data?.responseData?.translatedText;
 
@@ -163,14 +192,13 @@ async function translateWithDuckDuckGo(options: TranslateOptions): Promise<Provi
     ? `translate ${options.text} to ${targetLang}`
     : `translate from ${sourceLang} to ${targetLang}: ${options.text}`;
 
-  const endpoint = new URL("https://api.duckduckgo.com/");
-  endpoint.searchParams.set("q", query);
-  endpoint.searchParams.set("format", "json");
-  endpoint.searchParams.set("no_redirect", "1");
-  endpoint.searchParams.set("no_html", "1");
-  endpoint.searchParams.set("skip_disambig", "1");
-
-  const data = await fetchJson(endpoint);
+  const data = await fetchJson("https://api.duckduckgo.com", "/", {
+    q: query,
+    format: "json",
+    no_redirect: "1",
+    no_html: "1",
+    skip_disambig: "1"
+  });
   const translated = data?.Answer || data?.AbstractText || "";
 
   if (!translated) {
@@ -193,9 +221,8 @@ async function translateWithLingva(options: TranslateOptions): Promise<ProviderR
   let detectedSourceLang: string | undefined;
 
   for (const chunk of chunks) {
-    const url = `https://lingva.ml/api/v1/${sourceLang}/${targetLang}/${encodeURIComponent(chunk)}`;
-    const endpoint = new URL(url);
-    const data = await fetchJson(endpoint);
+    const pathname = `/api/v1/${encodeURIComponent(sourceLang)}/${encodeURIComponent(targetLang)}/${encodeURIComponent(chunk)}`;
+    const data = await fetchJson("https://lingva.ml", pathname);
     const translated = data?.translation;
 
     if (!translated) {

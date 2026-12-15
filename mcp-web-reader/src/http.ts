@@ -1,4 +1,5 @@
 import express from "express";
+import rateLimit from "express-rate-limit";
 import swaggerUi from "swagger-ui-express";
 import cors from "cors";
 import path from "node:path";
@@ -483,13 +484,24 @@ app.post("/api/context/vietnam-legal", async (req, res) => {
   }
 });
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 // Helper function to render a beautiful HTML error page for server-side issues
 function renderServerError(statusCode: number, title: string, message: string): string {
+  const safeTitle = escapeHtml(title);
+  const safeMessage = escapeHtml(message);
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <title>${statusCode} - ${title}</title>
+  <title>${statusCode} - ${safeTitle}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
   <style>
@@ -555,8 +567,8 @@ function renderServerError(statusCode: number, title: string, message: string): 
 <body>
   <div class="error-card">
     <div class="error-code">${statusCode}</div>
-    <h1 class="error-title">${title}</h1>
-    <p class="error-message">${message}</p>
+    <h1 class="error-title">${safeTitle}</h1>
+    <p class="error-message">${safeMessage}</p>
     <a href="/" class="home-btn">Quay lại Trang chủ</a>
   </div>
 </body>
@@ -571,17 +583,24 @@ app.use("/api", (req, res) => {
 // Define list of valid Angular frontend client routes
 const validClientRoutes = ["/", "/results", "/translate", "/error"];
 
+const spaRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false
+});
+
 // Fallback to index.html for Angular SPA client-side routing, or return 404 for unknown routes/assets
-app.get("*splat", (req, res) => {
+app.get("*splat", spaRateLimiter, (req, res) => {
   const hasExtension = path.extname(req.path) !== "";
   const cleanPath = req.path.replace(/\/$/, "") || "/";
 
   if (hasExtension) {
-    res.status(404).send(renderServerError(404, "Không tìm thấy tài nguyên", `Tài nguyên tĩnh '${req.path}' không tồn tại trên máy chủ.`));
+    res.status(404).send(renderServerError(404, "Không tìm thấy tài nguyên", "Tài nguyên tĩnh được yêu cầu không tồn tại trên máy chủ."));
   } else if (validClientRoutes.includes(cleanPath)) {
     res.sendFile(path.join(publicDir, "index.html"));
   } else {
-    res.status(404).send(renderServerError(404, "Không tìm thấy trang", `Đường dẫn '${req.path}' không tồn tại hoặc đã bị di chuyển.`));
+    res.status(404).send(renderServerError(404, "Không tìm thấy trang", "Trang bạn yêu cầu không tồn tại hoặc đã bị di chuyển."));
   }
 });
 

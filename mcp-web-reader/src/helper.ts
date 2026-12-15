@@ -71,7 +71,10 @@ export function isPrivateIPv4(ip: string): boolean {
 export function isPrivateIPv6(ip: string): boolean {
   const lower = ip.toLowerCase();
 
-  if (lower === "::1") return true;
+  if (lower === "::" || lower === "::1") return true;
+  if (lower.startsWith("::ffff:")) {
+    return isPrivateIPv4(lower.slice(7));
+  }
   if (lower.startsWith("fc") || lower.startsWith("fd")) return true;
   if (lower.startsWith("fe80")) return true;
 

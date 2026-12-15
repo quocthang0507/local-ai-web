@@ -12,7 +12,7 @@ export function extractTables(html: string): string[] {
       const cells = $(row).find("th, td");
       let rowText = "| ";
       cells.each((_, cell) => {
-        rowText += $(cell).text().trim().replace(/\|/g, "\\|") + " | ";
+        rowText += $(cell).text().trim().replace(/\\/g, "\\\\").replace(/\|/g, "\\|") + " | ";
       });
       markdown += rowText + "\n";
 

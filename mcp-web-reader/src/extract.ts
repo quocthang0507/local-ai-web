@@ -76,8 +76,8 @@ export function htmlToMarkdown(html: string, url: string): ExtractionResult {
   resolveUrls(doc, url);
 
   // Platform specific cleaning/tweaks
-  const hostname = new URL(url).hostname;
-  if (hostname.includes("reddit.com")) {
+  const hostname = new URL(url).hostname.toLowerCase();
+  if (hostname === "reddit.com" || hostname.endsWith(".reddit.com")) {
     // Reddit often has nested shadows or weird structures, but Readability usually handles the main post.
     // We can remove some known reddit clutter.
     doc.querySelectorAll('faceplate-tracker, shreddit-async-loader').forEach(el => el.remove());
