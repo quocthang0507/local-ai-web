@@ -140,14 +140,37 @@ function cleanDocumentNumber(value: string): string {
       .trim();
   }
 
-  return value
+  let cleaned = value
     .replace(/\s+/g, " ")
     .split("/")
     .map((part) => part.trim())
     .join("/")
-    .split(/\s+(?:ngày|về|của|ban hành|quy định)\b/iu)[0]
-    .replace(/[.,;:]+$/g, "")
     .trim();
+
+  const lower = cleaned.toLowerCase();
+  const stopWords = ["ngày", "về", "của", "ban hành", "quy định"];
+  let cutIndex = cleaned.length;
+  for (const word of stopWords) {
+    const marker = ` ${word}`;
+    let searchFrom = 0;
+    while (searchFrom < lower.length) {
+      const idx = lower.indexOf(marker, searchFrom);
+      if (idx === -1) break;
+      const after = lower[idx + marker.length];
+      if (after === undefined || " .,;:".includes(after)) {
+        if (idx < cutIndex) cutIndex = idx;
+        break;
+      }
+      searchFrom = idx + 1;
+    }
+  }
+  cleaned = cleaned.slice(0, cutIndex).trim();
+
+  while (cleaned.length > 0 && ".,;:".includes(cleaned[cleaned.length - 1])) {
+    cleaned = cleaned.slice(0, -1);
+  }
+
+  return cleaned.trim();
 }
 
 function extractLegalHtmlContent(html: string, url: string): {
