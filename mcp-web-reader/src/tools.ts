@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { textResult, htmlToText, makeCacheKey } from './helper.js';
+import { textResult, errorResult, htmlToText, makeCacheKey } from './helper.js';
 import { debugLog } from './log.js';
 import { getCache, setCache, clearCache, cacheSize, cacheStats } from './cache.js';
 import { htmlToMarkdown, ExtractionResult } from './extract.js';
@@ -15,6 +15,25 @@ import { extractTables, extractMetadata } from './structured.js';
 import * as cheerio from 'cheerio';
 
 export function registerTools(server: McpServer) {
+const LOCAL_READONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false
+};
+const LOCAL_MUTATING_ANNOTATIONS = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false
+};
+const EXTERNAL_READONLY_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: true
+};
+
 const enabledTools = MCP_ENABLED_TOOLS.length > 0 ? new Set(MCP_ENABLED_TOOLS) : null;
 const registerTool: McpServer["registerTool"] = ((name: string, ...args: any[]) => {
   if (enabledTools && !enabledTools.has(name)) {
@@ -27,7 +46,10 @@ const registerTool: McpServer["registerTool"] = ((name: string, ...args: any[]) 
 
 registerTool(
   "health_check",
-  { description: "Check whether MCP server, SearXNG, and cache are ready. Set HEALTH_CHECK_BROWSER=1 to also launch-check Playwright Chromium." },
+  {
+    description: "Check whether MCP server, SearXNG, and cache are ready. Set HEALTH_CHECK_BROWSER=1 to also launch-check Playwright Chromium.",
+    annotations: LOCAL_READONLY_ANNOTATIONS
+  },
   async () => {
     const checks: Record<string, unknown> = {
       mcp: "ok",
@@ -71,7 +93,10 @@ registerTool(
 
 registerTool(
   "clear_cache",
-  { description: "Clear in-memory search/fetch/render cache." },
+  {
+    description: "Clear in-memory search/fetch/render cache.",
+    annotations: LOCAL_MUTATING_ANNOTATIONS
+  },
   async () => {
     const cleared = clearCache();
 
@@ -84,7 +109,10 @@ registerTool(
 
 registerTool(
   "cache_stats",
-  { description: "Show in-memory cache statistics." },
+  {
+    description: "Show in-memory cache statistics.",
+    annotations: LOCAL_READONLY_ANNOTATIONS
+  },
   async () => {
     return textResult(cacheStats());
   }
@@ -92,7 +120,10 @@ registerTool(
 
 registerTool(
   "close_browser",
-  { description: "Close the background browser to free up memory." },
+  {
+    description: "Close the background browser to free up memory.",
+    annotations: LOCAL_MUTATING_ANNOTATIONS
+  },
   async () => {
     await closeGlobalBrowser();
     return textResult("Browser closed successfully.");
@@ -103,6 +134,7 @@ registerTool(
   "translate_text",
   {
     description: "Translate text using free/no-key external providers. Supports provider=auto, google (unofficial), mymemory, and duckduckgo (experimental Instant Answer). Do not send secrets or sensitive personal data.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
       text: z.string().min(1).max(8000).describe("Text to translate"),
       target_lang: z.string().min(2).max(20).default("vi").describe("Target language code, e.g. vi, en, ja, ko, zh-CN"),
@@ -139,7 +171,7 @@ registerTool(
       if (ENABLE_CACHE) setCache(cacheKey, cachedOutput, FETCH_CACHE_TTL_MS);
       return textResult(cachedOutput);
     } catch (err: any) {
-      return textResult({ error: `translate_text failed: ${err?.message || String(err)}` });
+      return errorResult(`translate_text failed: ${err?.message || String(err)}`);
     }
   }
 );
@@ -148,6 +180,7 @@ registerTool(
   "search_web",
   {
     description: "Search the web using local SearXNG. Best for finding general information, news, or locating specific site URLs. Example: 'latest news on MCP protocol', 'who is the CEO of Google?'. Supports time ranges like 'day' or 'month' for fresh results.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
     query: z.string().min(1).max(500).describe("Search query"),
     max_results: z.number().int().min(1).max(10).default(5),
@@ -181,38 +214,18 @@ registerTool(
     }
 
     try {
-      const endpoint = new URL("/search", SEARXNG_URL);
-      endpoint.searchParams.set("q", query);
-      endpoint.searchParams.set("format", "json");
+      const results = await searxngSearch(
+        query,
+        max_results,
+        time_range,
+        USING_DEFAULT_SEARXNG_ENGINES ? undefined : SEARXNG_ENGINES,
+        language
+      );
 
-      if (language) {
-        endpoint.searchParams.set("language", language);
-      }
-
-      if (time_range) {
-        endpoint.searchParams.set("time_range", time_range);
-      }
-
-      if (!USING_DEFAULT_SEARXNG_ENGINES && SEARXNG_ENGINES.length > 0) {
-        endpoint.searchParams.set("engines", SEARXNG_ENGINES.join(","));
-      }
-
-      const response = await fetch(endpoint, {
-        headers: SEARXNG_REQUEST_HEADERS,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-      });
-
-      if (!response.ok) {
-        return textResult({ error: `SearXNG error: HTTP ${response.status}` });
-      }
-
-      const data: any = await response.json();
-      const results = Array.isArray(data.results) ? data.results : [];
-
-      const compact = results.slice(0, max_results).map((r: any) => ({
-        title: r.title || "",
-        url: r.url || "",
-        snippet: r.content || "",
+      const compact = results.map((r) => ({
+        title: r.title,
+        url: r.url,
+        snippet: r.snippet,
         source: (() => {
           try {
             return new URL(r.url).hostname;
@@ -242,7 +255,7 @@ registerTool(
 
       return textResult(output);
     } catch (err: any) {
-      return textResult({ error: `search_web failed: ${err?.message || String(err)}` });
+      return errorResult(`search_web failed: ${err?.message || String(err)}`);
     }
   }
 );
@@ -251,6 +264,7 @@ registerTool(
   "fetch_url",
   {
     description: "Fetch and extract readable plain text from a URL. Best for raw data, simple HTML, or plain text files. Automatically handles GitHub/Gist file URLs by fetching the raw source (e.g., 'https://github.com/user/repo/blob/main/index.js' -> returns raw JS). Example: 'Summarize the text from https://example.com/api-docs'.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
     url: z.string().url().describe("URL to fetch"),
     max_chars: z.number().int().min(1000).max(30000).default(DEFAULT_MAX_CHARS)
@@ -281,8 +295,15 @@ registerTool(
 
     try {
       const fetched = await fetchWithSafety(finalUrl);
+      if (fetched.contentType.toLowerCase().includes("application/pdf")) {
+        return errorResult("URL points to a PDF document. Use fetch_document instead.", {
+          contentType: fetched.contentType,
+          finalUrl: fetched.finalUrl
+        });
+      }
+
       let text = "";
-      
+
       if (isGitHubFileUrl(url) || isGistUrl(url)) {
         // For raw code, don't use htmlToText which might mess up formatting
         text = fetched.body.slice(0, max_chars);
@@ -295,6 +316,7 @@ registerTool(
         requestedUrl: url,
         finalUrl: fetched.finalUrl,
         contentType: fetched.contentType,
+        truncated: fetched.truncated || fetched.body.length > max_chars,
         text,
         safety:
           "Private/local network URLs are blocked. Content is truncated before sending to the model.",
@@ -311,7 +333,7 @@ registerTool(
 
       return textResult(output);
     } catch (err: any) {
-      return textResult({ error: `fetch_url failed: ${err?.message || String(err)}` });
+      return errorResult(`fetch_url failed: ${err?.message || String(err)}`);
     }
   }
 );
@@ -320,6 +342,7 @@ registerTool(
   "fetch_markdown",
   {
     description: "Fetch and extract cleaned Markdown from static HTML URL. Recommended for articles, blogs, and documentation where preserving structure (headings, lists) is important. Example: 'Convert this blog post to markdown: https://example.com/blog/123'. Automatically wraps GitHub/Gist code in markdown code blocks.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
     url: z.string().url().describe("URL to fetch"),
     max_chars: z.number().int().min(1000).max(80000).default(DEFAULT_MAX_CHARS)
@@ -350,7 +373,13 @@ registerTool(
 
     try {
       const fetched = await fetchWithSafety(finalUrl);
-      
+      if (fetched.contentType.toLowerCase().includes("application/pdf")) {
+        return errorResult("URL points to a PDF document. Use fetch_document instead.", {
+          contentType: fetched.contentType,
+          finalUrl: fetched.finalUrl
+        });
+      }
+
       let output: any;
 
       if (isGitHubFileUrl(url) || isGistUrl(url)) {
@@ -362,6 +391,7 @@ registerTool(
           requestedUrl: url,
           finalUrl: fetched.finalUrl,
           contentType: fetched.contentType,
+          truncated: fetched.truncated || fetched.body.length > max_chars,
           markdown: "```" + ext + "\n" + code + "\n```",
           safety: "Private/local network URLs are blocked. Content is truncated before sending to the model."
         };
@@ -372,6 +402,7 @@ registerTool(
           requestedUrl: url,
           finalUrl: fetched.finalUrl,
           contentType: fetched.contentType,
+          truncated: fetched.truncated || extracted.markdown.length > max_chars,
           title: extracted.title,
           excerpt: extracted.excerpt,
           byline: extracted.byline,
@@ -396,7 +427,7 @@ registerTool(
 
       return textResult(output);
     } catch (err: any) {
-      return textResult({ error: `fetch_markdown failed: ${err?.message || String(err)}` });
+      return errorResult(`fetch_markdown failed: ${err?.message || String(err)}`);
     }
   }
 );
@@ -405,6 +436,7 @@ registerTool(
   "fetch_rendered_source",
   {
     description: "Render a JavaScript-heavy SPA page (React, Vue, etc.) and return rendered HTML/text. Use this when fetch_url returns an empty page. Example: 'Render the content of this dashboard: https://app.example.com'. Supports auto-scrolling for lazy-loaded content.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
     url: z.string().url().describe("URL to render with Chromium"),
     include_text: z.boolean().default(true).describe("Return visible body text after JS render"),
@@ -486,7 +518,7 @@ registerTool(
 
       return textResult(output);
     } catch (err: any) {
-      return textResult({ error: `fetch_rendered_source failed: ${err?.message || String(err)}` });
+      return errorResult(`fetch_rendered_source failed: ${err?.message || String(err)}`);
     }
   }
 );
@@ -495,6 +527,7 @@ registerTool(
   "fetch_rendered_markdown",
   {
     description: "Render a JavaScript-heavy page and return cleaned Markdown extracted from the rendered DOM.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
     url: z.string().url().describe("URL to render"),
     max_chars: z.number().int().min(1000).max(80000).default(30000),
@@ -570,7 +603,7 @@ registerTool(
 
       return textResult(output);
     } catch (err: any) {
-      return textResult({ error: `fetch_rendered_markdown failed: ${err?.message || String(err)}` });
+      return errorResult(`fetch_rendered_markdown failed: ${err?.message || String(err)}`);
     }
   }
 );
@@ -579,6 +612,7 @@ registerTool(
   "search_code_web",
   {
     description: "Search for code snippets, implementations, and examples across the web (GitHub, StackOverflow, docs). Example: 'Python script to upload file to S3', 'Express JWT middleware example'. Ranks results based on relevance and code quality.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
     query: z.string().min(1).max(500),
     max_snippets: z.number().int().min(1).max(50).default(10),
@@ -595,7 +629,7 @@ registerTool(
         })
       );
     } catch (err: any) {
-      return textResult({ error: `search_code_web failed: ${err?.message || String(err)}` });
+      return errorResult(`search_code_web failed: ${err?.message || String(err)}`);
     }
   }
 );
@@ -604,6 +638,7 @@ registerTool(
   "search_vietnam_legal",
   {
     description: "Search official Vietnamese legal, administrative-document, and public-procedure sources. Uses official domains by default (vbpl.vn, vanban.chinhphu.vn, congbao.chinhphu.vn, gov.vn, quochoi.vn). Use before answering Vietnam law or administrative document questions.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
       query: z.string().min(1).max(700).describe("Vietnamese legal/admin query or document number"),
       max_results: z.number().int().min(1).max(10).default(5),
@@ -624,7 +659,7 @@ registerTool(
         })
       );
     } catch (err: any) {
-      return textResult({ error: `search_vietnam_legal failed: ${err?.message || String(err)}` });
+      return errorResult(`search_vietnam_legal failed: ${err?.message || String(err)}`);
     }
   }
 );
@@ -633,6 +668,7 @@ registerTool(
   "fetch_vietnam_legal_document",
   {
     description: "Fetch a Vietnamese legal/admin document URL and extract text, Markdown, and heuristic metadata such as document number, type, authority, issue date, effective-date signals, and citations. Best after search_vietnam_legal.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
       url: z.string().url().describe("Official document URL, HTML page, or PDF URL"),
       max_chars: z.number().int().min(1000).max(80000).default(30000),
@@ -649,7 +685,7 @@ registerTool(
         })
       );
     } catch (err: any) {
-      return textResult({ error: `fetch_vietnam_legal_document failed: ${err?.message || String(err)}` });
+      return errorResult(`fetch_vietnam_legal_document failed: ${err?.message || String(err)}`);
     }
   }
 );
@@ -658,6 +694,7 @@ registerTool(
   "vietnam_legal_qa_context",
   {
     description: "Build source-backed context for Vietnamese law, administrative document, or public-procedure Q&A. Searches official sources, fetches top documents, and returns relevant excerpts plus answer guidance. It does not provide legal advice by itself.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
       question: z.string().min(1).max(1000).describe("Vietnamese legal/admin question"),
       max_sources: z.number().int().min(1).max(8).default(5),
@@ -690,7 +727,7 @@ registerTool(
         })
       );
     } catch (err: any) {
-      return textResult({ error: `vietnam_legal_qa_context failed: ${err?.message || String(err)}` });
+      return errorResult(`vietnam_legal_qa_context failed: ${err?.message || String(err)}`);
     }
   }
 );
@@ -699,6 +736,7 @@ registerTool(
   "fetch_document",
   {
     description: "Fetch and extract text from a PDF or other supported document URL. SSRF protected.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
       url: z.string().url().describe("URL to the document (e.g. .pdf)"),
       max_chars: z.number().int().min(1000).max(80000).default(DEFAULT_MAX_CHARS)
@@ -717,31 +755,36 @@ registerTool(
     try {
       const fetched = await fetchWithSafety(url);
 
-      if (fetched.contentType.includes("application/pdf")) {
+      if (fetched.contentType.toLowerCase().includes("application/pdf")) {
         const parser = new PDFParse({ data: fetched.buffer });
-        const textData = await parser.getText();
-        const info = await parser.getInfo();
+        try {
+          const textData = await parser.getText();
+          const info = await parser.getInfo();
 
-        const output = {
-          mode: "pdf_extraction",
-          requestedUrl: url,
-          finalUrl: fetched.finalUrl,
-          numPages: textData.pages.length,
-          metadata: info.metadata,
-          info: info.info,
-          text: textData.text.slice(0, max_chars),
-          safety: "Content is truncated before sending to the model.",
-          cache: { hit: false, ttlMs: FETCH_CACHE_TTL_MS }
-        };
-        if (ENABLE_CACHE) setCache(cacheKey, output, FETCH_CACHE_TTL_MS);
-        return textResult(output);
+          const output = {
+            mode: "pdf_extraction",
+            requestedUrl: url,
+            finalUrl: fetched.finalUrl,
+            numPages: textData.pages.length,
+            metadata: info.metadata,
+            info: info.info,
+            truncated: fetched.truncated || textData.text.length > max_chars,
+            text: textData.text.slice(0, max_chars),
+            safety: "Content is truncated before sending to the model.",
+            cache: { hit: false, ttlMs: FETCH_CACHE_TTL_MS }
+          };
+          if (ENABLE_CACHE) setCache(cacheKey, output, FETCH_CACHE_TTL_MS);
+          return textResult(output);
+        } finally {
+          await parser.destroy().catch(() => {});
+        }
       }
 
-      return textResult({
-        error: `Unsupported document content-type: ${fetched.contentType}. Use fetch_url for HTML/text.`
-      });
+      return errorResult(
+        `Unsupported document content-type: ${fetched.contentType}. Use fetch_url for HTML/text.`
+      );
     } catch (err: any) {
-      return textResult({ error: `fetch_document failed: ${err?.message || String(err)}` });
+      return errorResult(`fetch_document failed: ${err?.message || String(err)}`);
     }
   }
 );
@@ -750,6 +793,7 @@ registerTool(
   "extract_structured_data",
   {
     description: "Extract HTML tables (as Markdown) and JSON-LD metadata from a URL. Best for pricing tables, product specs, or structured SEO data. Example: 'Get the pricing table from https://example.com/pricing'.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
       url: z.string().url().describe("URL to extract from"),
       render: z.boolean().default(false).describe("If true, use Playwright to render JS before extraction"),
@@ -809,7 +853,7 @@ registerTool(
 
       return textResult(output);
     } catch (err: any) {
-      return textResult({ error: `extract_structured_data failed: ${err?.message || String(err)}` });
+      return errorResult(`extract_structured_data failed: ${err?.message || String(err)}`);
     }
   }
 );
@@ -818,6 +862,7 @@ registerTool(
   "list_github_repo",
   {
     description: "List files and directories in a GitHub repository or subdirectory. Best for exploring a project's structure before reading specific files. Example: 'List the contents of https://github.com/google/mcp-sdk-typescript'.",
+    annotations: EXTERNAL_READONLY_ANNOTATIONS,
     inputSchema: {
       url: z.string().url().describe("GitHub repository or tree URL (e.g. https://github.com/user/repo)"),
     }
@@ -826,7 +871,7 @@ registerTool(
     debugLog("list_github_repo", { url });
 
     if (!isGitHubRepoUrl(url)) {
-      return textResult({ error: "Invalid GitHub repository or tree URL. Must be like https://github.com/user/repo or https://github.com/user/repo/tree/branch/path" });
+      return errorResult("Invalid GitHub repository or tree URL. Must be like https://github.com/user/repo or https://github.com/user/repo/tree/branch/path");
     }
 
     const cacheKey = makeCacheKey("list_github_repo", { url });
@@ -892,7 +937,7 @@ registerTool(
 
       return textResult(output);
     } catch (err: any) {
-      return textResult({ error: `list_github_repo failed: ${err?.message || String(err)}` });
+      return errorResult(`list_github_repo failed: ${err?.message || String(err)}`);
     }
   }
 );

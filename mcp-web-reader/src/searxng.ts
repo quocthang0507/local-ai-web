@@ -4,7 +4,8 @@ export async function searxngSearch(
   query: string,
   maxResults: number,
   timeRange?: string,
-  engines?: string[]
+  engines?: string[],
+  language?: string
 ): Promise<Array<{ title: string; url: string; snippet: string }>> {
   const endpoint = new URL("/search", SEARXNG_URL);
   endpoint.searchParams.set("q", query);
@@ -12,6 +13,10 @@ export async function searxngSearch(
 
   if (engines && engines.length > 0) {
     endpoint.searchParams.set("engines", engines.join(","));
+  }
+
+  if (language) {
+    endpoint.searchParams.set("language", language);
   }
 
   if (timeRange) {

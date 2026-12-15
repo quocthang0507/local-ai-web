@@ -298,11 +298,15 @@ app.post("/api/fetch/document", async (req, res) => {
     const fetched = await fetchWithSafety(url);
     if (fetched.contentType.includes("application/pdf")) {
       const parser = new PDFParse({ data: fetched.buffer });
-      const textData = await parser.getText();
-      const info = await parser.getInfo();
-      const output = { mode: "pdf_extraction", requestedUrl: url, finalUrl: fetched.finalUrl, numPages: textData.pages.length, metadata: info.metadata, info: info.info, text: textData.text.slice(0, max_chars), cache: { hit: false, ttlMs: FETCH_CACHE_TTL_MS } };
-      if (ENABLE_CACHE) setCache(cacheKey, output, FETCH_CACHE_TTL_MS);
-      return res.json(output);
+      try {
+        const textData = await parser.getText();
+        const info = await parser.getInfo();
+        const output = { mode: "pdf_extraction", requestedUrl: url, finalUrl: fetched.finalUrl, numPages: textData.pages.length, metadata: info.metadata, info: info.info, text: textData.text.slice(0, max_chars), truncated: fetched.truncated, cache: { hit: false, ttlMs: FETCH_CACHE_TTL_MS } };
+        if (ENABLE_CACHE) setCache(cacheKey, output, FETCH_CACHE_TTL_MS);
+        return res.json(output);
+      } finally {
+        await parser.destroy().catch(() => {});
+      }
     }
     res.status(400).json({ error: `Unsupported document content-type: ${fetched.contentType}.` });
   } catch (err: any) {

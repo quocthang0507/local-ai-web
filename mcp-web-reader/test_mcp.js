@@ -260,6 +260,10 @@ async function runTests() {
     console.log(`Total:  ${passed + failed}`);
     console.log(`================================\n`);
 
+    if (failed > 0) {
+        process.exitCode = 1;
+    }
+
     // close client
     await transport.close();
 }

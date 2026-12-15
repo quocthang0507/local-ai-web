@@ -14,8 +14,25 @@ const server = new McpServer({
 });
 
 // Graceful shutdown
-process.on("SIGINT", closeGlobalBrowser);
-process.on("SIGTERM", closeGlobalBrowser);
+let shuttingDown = false;
+async function shutdown(exitCode = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  await closeGlobalBrowser().catch(() => {});
+  await server.close().catch(() => {});
+  process.exit(exitCode);
+}
+
+process.on("SIGINT", () => {
+  void shutdown(0);
+});
+process.on("SIGTERM", () => {
+  void shutdown(0);
+});
+process.stdin.on("close", () => {
+  void shutdown(0);
+});
 
 // Register all MCP tools
 registerTools(server);

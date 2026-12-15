@@ -10,7 +10,8 @@ import {
   RENDER_SCROLL_STEPS,
   RENDER_SCROLL_DELAY_MS,
   REQUEST_TIMEOUT_MS,
-  MAX_FETCH_BYTES
+  MAX_FETCH_BYTES,
+  MAX_PDF_BYTES
 } from "./config.js";
 
 chromium.use(stealth());
@@ -30,6 +31,7 @@ export async function fetchWithSafety(
   contentType: string;
   body: string;
   buffer: ArrayBuffer;
+  truncated: boolean;
 }> {
   const url = await assertSafeUrl(rawUrl);
 
@@ -61,29 +63,82 @@ export async function fetchWithSafety(
   }
 
   const contentType = response.headers.get("content-type") || "";
+  const normalizedContentType = contentType.toLowerCase();
 
-  if (
-    !contentType.includes("text/html") &&
-    !contentType.includes("text/plain") &&
-    !contentType.includes("application/xhtml+xml") &&
-    !contentType.includes("application/pdf")
-  ) {
+  const supportedTypes = [
+    "text/html",
+    "text/plain",
+    "application/xhtml+xml",
+    "application/pdf",
+    "application/json",
+    "text/markdown",
+    "application/xml",
+    "text/xml"
+  ];
+
+  if (!supportedTypes.some((type) => normalizedContentType.includes(type))) {
     throw new Error(`Unsupported content-type: ${contentType}`);
   }
 
-  const arrayBuffer = await response.arrayBuffer();
-  const bytes = new Uint8Array(arrayBuffer).slice(0, MAX_FETCH_BYTES);
-  
-  let body = "";
-  if (!contentType.includes("application/pdf")) {
-    body = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+  const isPdf = normalizedContentType.includes("application/pdf");
+  const maxBytes = isPdf ? MAX_PDF_BYTES : MAX_FETCH_BYTES;
+  let truncated = false;
+  let bytes: Uint8Array;
+
+  if (response.body) {
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+
+        if (totalBytes + value.byteLength > maxBytes) {
+          const remaining = maxBytes - totalBytes;
+          if (remaining > 0) {
+            chunks.push(value.slice(0, remaining));
+            totalBytes += remaining;
+          }
+          truncated = true;
+          await reader.cancel().catch(() => {});
+          break;
+        }
+
+        chunks.push(value);
+        totalBytes += value.byteLength;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+
+    bytes = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+  } else {
+    const raw = new Uint8Array(await response.arrayBuffer());
+    if (raw.byteLength > maxBytes) {
+      truncated = true;
+    }
+    bytes = raw.slice(0, maxBytes);
   }
+
+  const body = isPdf ? "" : new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+
+  const outBuffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(outBuffer).set(bytes);
 
   return {
     finalUrl: url.toString(),
     contentType,
     body,
-    buffer: arrayBuffer
+    buffer: outBuffer,
+    truncated
   };
 }
 
@@ -104,8 +159,20 @@ export async function autoScroll(page: Page, steps: number, delayMs: number): Pr
 let globalBrowserPromise: Promise<Browser> | null = null;
 
 export async function getGlobalBrowser(): Promise<Browser> {
-  if (!globalBrowserPromise) {
-    globalBrowserPromise = chromium.launch({
+  if (globalBrowserPromise) {
+    try {
+      const existing = await globalBrowserPromise;
+      if (existing.isConnected()) {
+        return existing;
+      }
+    } catch {
+      // Previous launch failed or browser crashed; relaunch below.
+    }
+    globalBrowserPromise = null;
+  }
+
+  const launchPromise = chromium
+    .launch({
       headless: true,
       args: [
         "--disable-dev-shm-usage",
@@ -113,16 +180,36 @@ export async function getGlobalBrowser(): Promise<Browser> {
         "--no-first-run",
         "--no-default-browser-check"
       ]
+    })
+    .then((browser) => {
+      browser.on("disconnected", () => {
+        if (globalBrowserPromise === launchPromise) {
+          globalBrowserPromise = null;
+        }
+      });
+      return browser;
+    })
+    .catch((err) => {
+      if (globalBrowserPromise === launchPromise) {
+        globalBrowserPromise = null;
+      }
+      throw err;
     });
-  }
-  return globalBrowserPromise;
+
+  globalBrowserPromise = launchPromise;
+  return launchPromise;
 }
 
 export async function closeGlobalBrowser() {
-  if (globalBrowserPromise) {
-    const browser = await globalBrowserPromise;
-    await browser.close().catch(() => {});
-    globalBrowserPromise = null;
+  const pending = globalBrowserPromise;
+  globalBrowserPromise = null;
+  if (pending) {
+    try {
+      const browser = await pending;
+      await browser.close().catch(() => {});
+    } catch {
+      // Ignore launch failure during shutdown.
+    }
   }
 }
 

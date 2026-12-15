@@ -583,10 +583,14 @@ export async function fetchVietnamLegalDocument(options: VietnamLegalFetchOption
 
     if (contentType.includes("application/pdf")) {
       const parser = new PDFParse({ data: fetched.buffer });
-      const textData = await parser.getText();
-      text = normalizeText(textData.text);
-      title = extractTitleFromText(text) || "";
-      mode = "pdf";
+      try {
+        const textData = await parser.getText();
+        text = normalizeText(textData.text);
+        title = extractTitleFromText(text) || "";
+        mode = "pdf";
+      } finally {
+        await parser.destroy().catch(() => {});
+      }
     } else {
       const extracted = extractLegalHtmlContent(fetched.body, finalUrl);
       title = extracted.title || "";

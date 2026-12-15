@@ -52,6 +52,18 @@ export function textResult(obj: unknown) {
   };
 }
 
+export function errorResult(message: string, details?: Record<string, unknown>) {
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: JSON.stringify({ error: message, ...details }, null, 2)
+      }
+    ],
+    isError: true as const
+  };
+}
+
 export function isPrivateIPv4(ip: string): boolean {
   const parts = ip.split(".").map(Number);
   if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
