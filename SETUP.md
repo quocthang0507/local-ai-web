@@ -185,7 +185,7 @@ Create `.env.example`:
 SEARXNG_PORT=8080
 SEARXNG_URL=http://127.0.0.1:8080
 # Optional: restrict SearXNG queries to specific engines to reduce 403/CAPTCHA noise.
-# If empty, MCP falls back to: google,bing,wikipedia
+# If empty, MCP falls back to: bing,duckduckgo,wikipedia
 SEARXNG_ENGINES=
 
 REQUEST_TIMEOUT_MS=15000
@@ -223,7 +223,7 @@ LEGAL_VN_REFERENCE_DOMAINS=thuvienphapluat.vn,luatvietnam.vn
 
 TRANSLATE_TIMEOUT_MS=15000
 TRANSLATE_MAX_CHARS=8000
-TRANSLATE_PROVIDERS=google,mymemory,duckduckgo
+TRANSLATE_PROVIDERS=google,mymemory,duckduckgo,lingva
 ```
 
 Copy `.env.example` to `.env`:
@@ -481,7 +481,7 @@ const config = {
         TRANSLATE_TIMEOUT_MS: process.env.TRANSLATE_TIMEOUT_MS || "15000",
         TRANSLATE_MAX_CHARS: process.env.TRANSLATE_MAX_CHARS || "8000",
         TRANSLATE_PROVIDERS:
-          process.env.TRANSLATE_PROVIDERS || "google,mymemory,duckduckgo"
+          process.env.TRANSLATE_PROVIDERS || "google,mymemory,duckduckgo,lingva"
       }
     }
   }

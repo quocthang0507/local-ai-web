@@ -54,7 +54,7 @@ Output:
 You have these tools:
 - health_check: check whether local-ai-web is ready.
 - search_web: search the web through local SearXNG.
-- fetch_url: fetch static HTML or plain text pages (plain text).
+- fetch_url: fetch static HTML, plain text, JSON, Markdown, or XML pages (plain text). Use fetch_document for PDFs.
 - fetch_markdown: fetch static HTML pages and return cleaned, well-formatted Markdown. (Recommended for articles).
 - fetch_rendered_source: render JavaScript-heavy SPA pages and return text and/or rendered DOM HTML.
 - fetch_rendered_markdown: render JavaScript-heavy pages and return cleaned Markdown.
@@ -67,7 +67,7 @@ You have these tools:
 - fetch_vietnam_legal_document: fetch a Vietnamese legal/admin document URL and extract text plus legal metadata.
 - vietnam_legal_qa_context: build source-backed context for Vietnamese law/admin Q&A.
 - clear_cache: clear in-memory cache.
-- cache_stats: show in-memory cache statistics.
+- cache_stats: show in-memory bounded LRU cache statistics (size, maxEntries, active entries).
 - close_browser: close the background browser to free up memory.
 
 Rules:
@@ -121,6 +121,8 @@ Run cache_stats to see memory usage, and use clear_cache if memory is too high.
 ```text
 Use close_browser to free up memory by closing the Playwright browser.
 ```
+
+> **Note**: When a tool fails (for example, an SSRF-blocked URL or passing a PDF URL to `fetch_url`), the MCP server returns a structured JSON error payload with `isError: true`.
 
 ### Search only
 

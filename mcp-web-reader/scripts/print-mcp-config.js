@@ -34,6 +34,7 @@ const config = {
         SEARXNG_ENGINES: process.env.SEARXNG_ENGINES || "bing,duckduckgo,wikipedia",
         REQUEST_TIMEOUT_MS: process.env.REQUEST_TIMEOUT_MS || "10000",
         MAX_FETCH_BYTES: process.env.MAX_FETCH_BYTES || "524288",
+        MAX_PDF_BYTES: process.env.MAX_PDF_BYTES || "10485760",
         DEFAULT_MAX_CHARS: process.env.DEFAULT_MAX_CHARS || "12000",
         RENDER_NAV_TIMEOUT_MS: process.env.RENDER_NAV_TIMEOUT_MS || "30000",
         RENDER_NETWORK_IDLE_TIMEOUT_MS:
@@ -49,6 +50,7 @@ const config = {
         MCP_ENABLED_TOOLS:
           process.env.MCP_ENABLED_TOOLS || defaultLmStudioTools,
         ENABLE_CACHE: process.env.ENABLE_CACHE || "1",
+        CACHE_MAX_ENTRIES: process.env.CACHE_MAX_ENTRIES || "200",
         SEARCH_CACHE_TTL_MS: process.env.SEARCH_CACHE_TTL_MS || "300000",
         FETCH_CACHE_TTL_MS: process.env.FETCH_CACHE_TTL_MS || "600000",
         RENDER_CACHE_TTL_MS: process.env.RENDER_CACHE_TTL_MS || "600000",
@@ -72,7 +74,7 @@ const config = {
         TRANSLATE_TIMEOUT_MS: process.env.TRANSLATE_TIMEOUT_MS || "15000",
         TRANSLATE_MAX_CHARS: process.env.TRANSLATE_MAX_CHARS || "8000",
         TRANSLATE_PROVIDERS:
-          process.env.TRANSLATE_PROVIDERS || "google,mymemory,duckduckgo"
+          process.env.TRANSLATE_PROVIDERS || "google,mymemory,duckduckgo,lingva"
       }
     }
   }

@@ -22,14 +22,20 @@ The project addresses the following primary risks:
 We implement a multi-layer check for every URL:
 - **Protocol Validation**: Only `http:` and `https:` are allowed.
 - **Port Filtering**: Only default ports (80, 443) are allowed.
-- **Static Blocklist**: Direct access to `localhost`, `127.0.0.1`, `0.0.0.0`, and cloud metadata IPs (e.g., `169.254.169.254`) is blocked.
+- **Static Blocklist**: Direct access to `localhost`, `127.0.0.1`, `0.0.0.0`, `::`, `::1`, IPv6 private/link-local/IPv4-mapped ranges (`fc/fd`, `fe80`, `::ffff:...`), and cloud metadata IPs (e.g., `169.254.169.254`) is blocked.
 - **DNS Resolution Validation**: Before fetching, the hostname is resolved to all IP addresses. If ANY resolved IP belongs to a private/local range, the request is aborted. This prevents "DNS Rebinding" style attacks.
+- **Redirect & Provider Hardening**: HTTP redirects are followed manually with `assertSafeUrl` re-validation on every hop, and external translation calls enforce a strict origin allowlist (`ALLOWED_TRANSLATE_ORIGINS`) and language code validation.
 
 ### 2. Browser Sandbox & Hardening
 In rendered mode (Playwright):
 - **Resource Blocking**: Images, media, and fonts are blocked by default to reduce tracking and attack surface.
 - **Navigation Timeouts**: Strict limits on how long a page can take to load or execute scripts.
 - **Domain Filtering**: Use the `ALLOW_DOMAINS` environment variable to restrict the server to only trust specific domains.
+
+### 3. Resource & Web Server Hardening
+- **Streaming Byte Limits**: Outbound static fetches stream `response.body` and abort early once `MAX_FETCH_BYTES` (or `MAX_PDF_BYTES` for PDFs) is reached.
+- **Bounded LRU Cache**: In-memory caching enforces `CACHE_MAX_ENTRIES` with LRU eviction and automatic TTL pruning.
+- **XSS & Rate-Limit Controls**: Express server error pages escape dynamic HTML content (`escapeHtml`), avoid reflecting request paths, and apply `express-rate-limit` on SPA fallback routes.
 
 ## Security Configuration
 
@@ -39,7 +45,9 @@ You can harden your instance using these `.env` variables:
 | -------- | ----------- |
 | `ALLOW_DOMAINS` | Comma-separated list (e.g., `github.com,stackoverflow.com`). If set, ALL other domains are blocked. |
 | `RENDER_BLOCK_RESOURCE_TYPES` | Default: `image,media,font`. Restricts what the headless browser fetches. |
-| `MAX_FETCH_BYTES` | Limits the size of static pages to prevent memory exhaustion. |
+| `MAX_FETCH_BYTES` | Limits the size of static pages (`524288` bytes by default) via streaming abort to prevent memory exhaustion. |
+| `MAX_PDF_BYTES` | Limits the size of fetched PDFs (`10485760` bytes / 10 MiB by default). |
+| `CACHE_MAX_ENTRIES` | Caps the in-memory LRU cache size (`200` entries by default). |
 
 ## Recommended Best Practices
 

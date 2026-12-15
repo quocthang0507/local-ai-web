@@ -22,8 +22,8 @@ The following GitHub security features are enabled for this repository and must 
 
 - **MCP Protocol**: Use the `@modelcontextprotocol/sdk` for tool registration.
 - **Configuration**: Use `mcp-web-reader/src/config.ts` for all environment-based settings. Do not hardcode timeouts or URLs.
-- **Error Handling**: Tools should return clean error messages through `textResult` rather than throwing raw exceptions to the MCP client where possible, unless it's a fatal error.
-- **Caching**: Utilize the in-memory cache in `mcp-web-reader/src/cache.ts` to minimize redundant fetches and reduce load on SearXNG/Target sites.
+- **Error Handling**: Tools should return clean error messages through `errorResult` (`isError: true`) rather than throwing raw exceptions to the MCP client where possible, unless it's a fatal error.
+- **Caching**: Utilize the bounded LRU in-memory cache (`CACHE_MAX_ENTRIES`, with automatic TTL pruning) in `mcp-web-reader/src/cache.ts` to minimize redundant fetches and reduce load on SearXNG/Target sites.
 - **Specialized Retrieval**: Keep coding retrieval logic in `mcp-web-reader/src/code_web.ts` and Vietnam legal/admin retrieval logic in `mcp-web-reader/src/legal_vn.ts`. Legal/admin tools must prefer official Vietnamese sources, cite URLs, and surface uncertainty around legal effect.
 
 ## Development Workflow

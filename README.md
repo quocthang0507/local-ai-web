@@ -127,7 +127,7 @@ flowchart TD
     LegalMeta --> UI
 ```
 
-SearXNG runs in Docker and stays bound to `127.0.0.1`. The Node.js server exposes REST APIs, Swagger UI, and the browser app. The MCP server exposes the same capabilities to LM Studio. All outbound fetch/render paths go through SSRF protection, truncation, and untrusted-content handling before returning data to a model or the web UI.
+SearXNG runs in Docker and stays bound to `127.0.0.1`. The Node.js server exposes REST APIs, Swagger UI, and the browser app. The MCP server exposes the same capabilities to LM Studio with standard MCP tool `annotations`, `isError: true` error signalling, bounded LRU + TTL-pruned caching (`CACHE_MAX_ENTRIES`), streaming byte-limited fetches (`MAX_FETCH_BYTES`, `MAX_PDF_BYTES`), automatic Playwright crash/disconnect recovery, and graceful shutdown on `SIGINT`/`SIGTERM`/`stdin` close. All outbound fetch/render paths go through SSRF protection, truncation, and untrusted-content handling before returning data to a model or the web UI.
 
 ---
 
@@ -152,7 +152,7 @@ Searches the web through local SearXNG and returns compact results. Supports tim
 
 ### `fetch_url`
 
-Fetches normal static HTML or plain text pages as plain text. Automatically converts GitHub/Gist file URLs to raw content for clean code reading.
+Fetches static HTML, plain text, JSON, Markdown, or XML pages as plain text using streaming byte limits (`MAX_FETCH_BYTES`), returning a `truncated` indicator when clipped. Redirects PDF URLs with a helpful error (`fetch_document`) and automatically converts GitHub/Gist file URLs to raw content for clean code reading.
 
 ### `fetch_markdown`
 
@@ -188,7 +188,7 @@ This is usually the best tool for LLM summarization.
 
 ### `fetch_document`
 
-Fetches and extracts raw text from PDF files and other supported documents.
+Fetches and extracts raw text from PDF files using streaming byte limits (`MAX_PDF_BYTES`, default 10 MiB) with automatic `PDFParse` resource cleanup.
 
 Use this for:
 - Research papers (PDFs).
@@ -233,7 +233,7 @@ Clears in-memory cache.
 
 ### `cache_stats`
 
-Shows in-memory cache statistics (e.g. memory usage, cache size).
+Shows in-memory bounded LRU cache statistics (`size`, `maxEntries` configured via `CACHE_MAX_ENTRIES`, and active entries after automatic TTL pruning).
 
 ### `close_browser`
 
@@ -292,11 +292,10 @@ local-ai-web/
 │  │  ├─ legal_vn.ts       # Vietnam legal/admin search & extraction logic
 │  │  ├─ translate.ts      # Translation provider integration
 │  │  ├─ structured.ts     # Table & Metadata extraction
-│  │  ├─ cache.ts          # In-memory caching
+│  │  ├─ cache.ts          # Bounded LRU + TTL in-memory cache
 │  │  ├─ extract.ts        # HTML to Markdown/Text extraction
 │  │  ├─ config.ts         # Environment configuration
-│  │  ├─ helper.ts         # Utility functions
-│  │  ├─ security.ts       # SSRF & domain filtering
+│  │  ├─ helper.ts         # SSRF validation, text utilities & MCP result helpers
 │  │  ├─ log.ts            # Logging utilities
 │  │  ├─ http.ts           # Standalone API Server
 │  │  └─ swagger.ts        # OpenAPI Specification
