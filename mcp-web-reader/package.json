@@ -28,7 +28,7 @@
     "swagger-ui-express": "^5.0.1",
     "turndown": "^7.2.0",
     "turndown-plugin-gfm": "^1.0.2",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
